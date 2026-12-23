@@ -15,7 +15,7 @@ It is just my side project, **unofficial**. Use it at your own risk.
 
 ## What you need
 
-- A Mac or a Windows PC. I only tested it on a Mac, so Windows may have bugs (:>> my friend have Windows, so ill keep this up to date)
+- A Mac or a Windows PC.
 - [Python](https://www.python.org/downloads/) 3.11 or newer
 - [Git](https://git-scm.com/downloads)
 - Chrome, Edge 
@@ -53,7 +53,7 @@ python3 -m venv .venv
 ```powershell
 git clone https://github.com/hieunghuu/hcmut-whisperer.git
 cd hcmut-whisperer
-py -m venv .venv
+python -m venv .venv
 .venv\Scripts\pip install -e .
 .venv\Scripts\hcmut start
 ```
