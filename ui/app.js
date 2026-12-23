@@ -189,7 +189,7 @@
       ${group(L('Tài khoản'), `<p><b class="num">${esc(D.account)}</b><span class="sub">${failed().some(([, s]) => s.state === 'login') ? L('Hết phiên') : L('Đã đăng nhập')}</span></p>${does(L('Đăng nhập lại'), 'login')}${does(L('Đăng xuất'), 'logout')}`)}
       ${group(L('Chung'), `<label for="check_time">${L('Check mỗi ngày')}<input type="time" id="check_time" value="${esc(s.check_time)}" required></label>${boot}<label for="lang">${L('Ngôn ngữ')}<select id="lang">${LANGS.map(([k, n]) => `<option value="${k}" lang="${k}" ${k === S.lang ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label for="theme">${L('Giao diện')}<select id="theme">${THEMES.map(([k, name]) => `<option value="${k}" ${k === theme() ? 'selected' : ''}>${name()}</option>`).join('')}</select></label>`)}
       ${group(L('Thông báo|settings'), U.Switch({ id: 'notify', label: L('Máy tính'), on: s.notify }) + does(L('Gửi thử'), 'test'))}
-      ${group(L('Bật MCP'), U.Switch({ id: 'mcp', label: 'MCP', on: s.mcp }) + `<p class="sub">${L('Cho Claude, Codex hỏi lịch và hạn nộp của bạn.')}</p>` + (s.mcp ? `${does(L('Thêm vào Claude'), 'ai', 'claude')}${does(L('Thêm vào Codex'), 'ai', 'codex')}<div class="command"><span class="sub">${L('Tự thêm: trong app AI, tạo MCP server mới kiểu STDIO, đặt tên hcmut-please rồi dán lệnh dưới đây. Custom connector bằng URL (như trên claude.ai) không dùng được, vì app chỉ chạy trên máy bạn.')}</span><code tabindex="0">${esc(D.mcp_command)}</code>${Button({ label: L('Sao chép'), icon: 'copy', act: 'copy' })}</div>` : ''))}
+      ${group(L('Bật MCP'), U.Switch({ id: 'mcp', label: 'MCP', on: s.mcp }) + `<p class="sub">${L('Cho Claude, Codex hỏi lịch và hạn nộp của bạn.')}</p>` + (!s.mcp && aiButtons().length ? `<p class="sub">${L('MCP đang tắt, nhưng app AI vẫn mở phần kết nối mỗi lần chạy. Không dùng nữa thì gỡ ra.')}</p>` : '') + aiButtons().map(b => does(...b)).join('') + (s.mcp ? `<div class="command"><span class="sub">${L('Tự thêm: trong app AI, tạo MCP server mới kiểu STDIO, đặt tên hcmut-please rồi dán lệnh dưới đây. Custom connector bằng URL (như trên claude.ai) không dùng được, vì app chỉ chạy trên máy bạn.')}</span><code tabindex="0">${esc(D.mcp_command)}</code>${Button({ label: L('Sao chép'), icon: 'copy', act: 'copy' })}</div>` : ''))}
       ${group(L('Dữ liệu'), `<details class="log"><summary>${L('Nhật ký')}</summary><pre tabindex="0">${esc([...D.log].reverse().join('\n')) || L('Chưa có gì')}</pre></details>` + does(L('Xóa toàn bộ dữ liệu'), 'wipe'))}
       <p class="sub foot" lang="en">Just a side project, not an official product. Probably held together by coffee and bugs. Use at your own risk. ☕🐛</p></div>`;
     },
@@ -200,6 +200,10 @@
   const checkMessage = job => job.updates ? L('Check xong, có {n} thay đổi', { n: job.updates }) : failed().length ? L('Chưa check được {sites}.', { sites: failed().map(([site]) => site).join(', ') }) : L('Check xong, không có thay đổi');
   const jobMessage = job => job.reason === 'cached' ? checkMessage(job) : job.kind === 'login' && job.reason && !(job.reason in CHECK_FAILED) ? L(LOGIN_FAILED[job.reason] || 'Đăng nhập chưa được, thử lại nhé.') : job.reason ? L(CHECK_FAILED[job.reason] || 'Có lỗi khi check, thử lại nhé.') : checkMessage(job);
 
+  // An app that was added can be removed even while MCP is off, because it keeps starting the bridge.
+  const AI_APPS = { claude: 'Claude', codex: 'Codex' };
+  const aiButtons = () => Object.entries(AI_APPS).flatMap(([app, name]) => D.connected?.[app] ? [[L('Gỡ khỏi {name}', { name }), 'unlink', app]] : D.settings.mcp ? [[L('Thêm vào {name}', { name }), 'link', app]] : []);
+
   function setupView() {
     const waiting = running() === 'login', ok = !!D.account && !waiting, s = D.settings, last = D.job.last?.kind === 'login' && D.job.last.reason;
     const login = ok ? `<p class="sub num">${esc(D.account)}</p>` : waiting ? `<p class="sub">${L('Đăng nhập trong cửa sổ vừa mở. Đóng cửa sổ đó nếu muốn hủy.')}</p><div>${Button({ label: L('Đang chờ'), icon: 'refresh-cw', busy: true, disabled: true })}</div>`
@@ -207,7 +211,7 @@
     return `<main id="main" tabindex="-1" class="setup">${U.Logo({ label: 'hcmut whisperer' })}<h1>${L('Thiết lập')}</h1>${U.Segmented({ name: 'lang', label: L('Ngôn ngữ'), value: S.lang, items: LANGS })}<ol class="card">${U.SetupStep({ no: 1, title: L('Đăng nhập HCMUT'), state: ok ? 'done' : 'now', body: login })}
     ${U.SetupStep({ no: 2, title: L('Thông báo|settings'), state: ok ? 'now' : 'wait', body: ok ? U.Switch({ id: 'notify', label: L('Máy tính'), on: s.notify }) + `<div>${Button({ label: L('Gửi thử'), act: 'test' })}</div>` : '' })}
     ${D.autostart === null ? '' : U.SetupStep({ no: 3, title: L('Khởi động (tùy chọn)'), state: ok ? 'now' : 'wait', body: ok ? U.Switch({ id: 'autostart', label: L('Chạy khi mở máy'), on: D.autostart }) + `<p class="sub">${L('App tự check lúc {time} mỗi ngày, khi máy đang mở.', { time: esc(s.check_time) })}</p>` : '' })}
-    ${U.SetupStep({ no: D.autostart === null ? 3 : 4, title: L('Bật MCP (tùy chọn)'), state: ok ? 'now' : 'wait', body: ok ? U.Switch({ id: 'mcp', label: 'MCP', on: s.mcp }) + `<p class="sub">${L('Cho Claude, Codex hỏi lịch và hạn nộp của bạn.')}</p>` + (s.mcp ? `<div class="acts">${Button({ label: L('Thêm vào Claude'), act: 'ai', id: 'claude' })}${Button({ label: L('Thêm vào Codex'), act: 'ai', id: 'codex' })}</div>` : '') : '' })}</ol>
+    ${U.SetupStep({ no: D.autostart === null ? 3 : 4, title: L('Bật MCP (tùy chọn)'), state: ok ? 'now' : 'wait', body: ok ? U.Switch({ id: 'mcp', label: 'MCP', on: s.mcp }) + `<p class="sub">${L('Cho Claude, Codex hỏi lịch và hạn nộp của bạn.')}</p>` + `<div class="acts">${aiButtons().map(([label, act, id]) => Button({ label, act, id })).join('')}</div>` : '' })}</ol>
     ${ok ? `<div>${Button({ label: L('Xong'), kind: 'primary', act: 'finish' })}</div>` : ''}
     <p class="sub" lang="en">Just a side project, not an official product. Probably held together by coffee and bugs. Use at your own risk.</p></main>`;
   }
@@ -283,6 +287,13 @@
   const setRead = (list, read) => { list.forEach(u => u.read = read); render(); return send('/api/updates/read', { ids: list.map(u => u.id), read }); };
   const byId = id => S.updates.find(u => u.id === id);
 
+  async function editAiApp(path, app, done) {
+    const name = AI_APPS[app];
+    try { await call(path, { app }); toast(L(done, { name })); }
+    catch (e) { toast(e.status === 422 ? L('Không thấy {name} hoặc không sửa được file cấu hình.', { name }) : L('Chưa làm được, thử lại nhé.')); }
+    await refresh();
+  }
+
   // On Tổng quan a read exam card leaves the page, so let the eye follow it.
   async function foldAway(id) {
     const card = $(`.home .exam[data-key="${CSS.escape(id)}"]`);
@@ -317,12 +328,8 @@
     login: () => { toast(L('Đang mở trang đăng nhập')); send('/api/login'); },
     reconnect: refresh,
     test: async () => { await send('/api/notify-test'); toast(L('Đã gửi')); },
-    ai: async app => {
-      const name = app === 'claude' ? 'Claude' : 'Codex';
-      try { await call('/api/connect', { app }); toast(L('Đã thêm. Khởi động lại {name} để dùng.', { name })); }
-      catch (e) { toast(e.status === 422 ? L('Không thấy {name} hoặc không sửa được file cấu hình.', { name }) : L('Chưa làm được, thử lại nhé.')); }
-      await refresh();
-    },
+    link: app => editAiApp('/api/connect', app, 'Đã thêm. Khởi động lại {name} để dùng.'),
+    unlink: app => editAiApp('/api/disconnect', app, 'Đã gỡ. Thoát hẳn {name} rồi mở lại để dừng kết nối.'),
     copy: () => navigator.clipboard.writeText(D.mcp_command).then(() => toast(L('Đã sao chép')), () => toast(L('Không sao chép được'))),
     finish: () => send('/api/settings', { setup_done: true }),
     logout: () => ask(L('Đăng xuất?'), L('App sẽ ngừng check.'), L('Đăng xuất'), () => send('/api/logout')),

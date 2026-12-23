@@ -113,4 +113,4 @@ git pull
 ## Uninstall
 
 Turn off **Chạy khi mở máy** and delete your data in **Cài đặt**, run `hcmut stop`, then delete the project folder.
-If you added it to Claude or Codex, remove `hcmut-please` from that app too.
+If you added it to Claude or Codex, first click **Gỡ khỏi Claude** or **Gỡ khỏi Codex** in **Cài đặt**.

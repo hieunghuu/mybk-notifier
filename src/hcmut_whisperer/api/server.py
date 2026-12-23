@@ -22,7 +22,13 @@ from hcmut_whisperer.api.access import COOKIE_NAME, Access
 from hcmut_whisperer.api.jobs import Jobs
 from hcmut_whisperer.api.view import build_state
 from hcmut_whisperer.app import autostart
-from hcmut_whisperer.app.connect import ConnectFailed, bridge_command, connect
+from hcmut_whisperer.app.connect import (
+    ConnectFailed,
+    bridge_command,
+    connect,
+    disconnect,
+    is_connected,
+)
 from hcmut_whisperer.core.check import next_manual_check
 from hcmut_whisperer.core.models import HCMUT_TIMEZONE
 from hcmut_whisperer.core.store import Store
@@ -34,6 +40,7 @@ APP_NAME = "hcmut-whisperer"
 LOG_LINE_COUNT = 40
 COOKIE_LIFETIME_SECONDS = 365 * 24 * 60 * 60
 MCP_PATH = "/mcp"
+AI_APPS = ("claude", "codex")
 PUBLIC_API_PATHS = ("/api/health", "/api/open")
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
@@ -125,6 +132,7 @@ def create_app(
                 "job": job,
                 "settings": asdict(store.load_settings()),
                 "autostart": autostart.is_enabled() if autostart.is_supported() else None,
+                "connected": {app: is_connected(app) for app in AI_APPS},
                 "mcp_command": shell_command(bridge_command()),
                 "log": store.read_log(LOG_LINE_COUNT),
             }
@@ -152,18 +160,21 @@ def create_app(
         store.save_settings(replace(store.load_settings(), mcp=True))
         on_change()
 
-    async def connect_app(request: Request) -> Response:
-        try:
-            app = (await request.json())["app"]
-        except (KeyError, TypeError, ValueError):
-            return error("bad_request", 400)
-        if app not in ("claude", "codex"):
-            return error("bad_request", 400)
-        try:
-            await run_in_threadpool(connect_and_enable, app)
-        except ConnectFailed as failure:
-            return error(failure.reason, 422)
-        return JSONResponse({})
+    def edit_ai_app(edit: Callable[[str], None]) -> Any:
+        async def handler(request: Request) -> Response:
+            try:
+                app = (await request.json())["app"]
+            except (KeyError, TypeError, ValueError):
+                return error("bad_request", 400)
+            if app not in AI_APPS:
+                return error("bad_request", 400)
+            try:
+                await run_in_threadpool(edit, app)
+            except ConnectFailed as failure:
+                return error(failure.reason, 422)
+            return JSONResponse({})
+
+        return handler
 
     def run_action(action: Callable[[], None]) -> Any:
         def handler(_: Request) -> Response:
@@ -235,7 +246,8 @@ def create_app(
             Route("/api/updates/read", mark_read, methods=["POST"]),
             Route("/api/assignments/submitted", mark_submitted, methods=["POST"]),
             Route("/api/settings", change_settings, methods=["POST"]),
-            Route("/api/connect", connect_app, methods=["POST"]),
+            Route("/api/connect", edit_ai_app(connect_and_enable), methods=["POST"]),
+            Route("/api/disconnect", edit_ai_app(disconnect), methods=["POST"]),
             Route("/api/notify-test", run_action(send_test_notification), methods=["POST"]),
             Route("/api/quit", run_action(quit_app), methods=["POST"]),
             Route(MCP_PATH, McpEndpoint(store, jobs, on_change)),
