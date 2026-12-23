@@ -1,0 +1,16 @@
+# secrets and local data
+.env*
+*.enc
+session.json
+.hcmut-whisperer/
+state.json
+lms_state.json
+fixtures/raw/
+# build
+/hcmut
+*.exe
+dist/
+node_modules/
+.venv/
+__pycache__/
+.DS_Store
