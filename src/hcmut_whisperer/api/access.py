@@ -35,5 +35,13 @@ class Access:
     def is_valid_cookie(self, value: str | None) -> bool:
         return value is not None and hmac.compare_digest(value.encode(), self.cookie_value.encode())
 
+    @property
+    def mcp_token(self) -> str:
+        return self._sign("mcp")
+
+    def is_valid_mcp_header(self, value: str | None) -> bool:
+        expected = f"Bearer {self.mcp_token}"
+        return value is not None and hmac.compare_digest(value.encode(), expected.encode())
+
     def _sign(self, text: str) -> str:
         return hmac.new(self._key, text.encode(), hashlib.sha256).hexdigest()

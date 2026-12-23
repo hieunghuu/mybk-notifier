@@ -1,4 +1,7 @@
 import re
+import shlex
+import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from datetime import datetime
@@ -19,14 +22,17 @@ from hcmut_whisperer.api.access import COOKIE_NAME, Access
 from hcmut_whisperer.api.jobs import Jobs
 from hcmut_whisperer.api.view import build_state
 from hcmut_whisperer.app import autostart
+from hcmut_whisperer.app.connect import ConnectFailed, bridge_command, connect
 from hcmut_whisperer.core.models import HCMUT_TIMEZONE
 from hcmut_whisperer.core.store import Store
+from hcmut_whisperer.mcp_server.endpoint import McpEndpoint
 
 HOST = "127.0.0.1"
 PORT = 8765
 APP_NAME = "hcmut-whisperer"
 LOG_LINE_COUNT = 40
 COOKIE_LIFETIME_SECONDS = 365 * 24 * 60 * 60
+MCP_PATH = "/mcp"
 PUBLIC_API_PATHS = ("/api/health", "/api/open")
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
@@ -69,6 +75,8 @@ def create_app(
         host = request.headers.get("host")
         if host not in allowed_hosts:
             return error("wrong_host", 403)
+        if request.url.path == MCP_PATH:
+            return check_mcp_request(request, f"http://{host}")
         if request.method == "POST" and request.headers.get("origin") != f"http://{host}":
             return error("wrong_origin", 403)
         path = request.url.path
@@ -76,6 +84,16 @@ def create_app(
         if needs_cookie and not access.is_valid_cookie(request.cookies.get(COOKIE_NAME)):
             return error("not_allowed", 401)
         return None
+
+    def check_mcp_request(request: Request, own_origin: str) -> Response | None:
+        # AI apps send no Origin. A web page always does.
+        if request.headers.get("origin", own_origin) != own_origin:
+            return error("wrong_origin", 403)
+        if not access.is_valid_mcp_header(request.headers.get("authorization")):
+            return error("not_allowed", 401)
+        if request.method != "POST":
+            return error("method_not_allowed", 405)
+        return None if store.load_settings().mcp else error("mcp_off", 403)
 
     def health(_: Request) -> Response:
         return JSONResponse({"app": APP_NAME})
@@ -100,6 +118,7 @@ def create_app(
                 "job": job,
                 "settings": asdict(store.load_settings()),
                 "autostart": autostart.is_enabled() if autostart.is_supported() else None,
+                "mcp_command": shell_command(bridge_command()),
                 "log": store.read_log(LOG_LINE_COUNT),
             }
         )
@@ -119,6 +138,24 @@ def create_app(
         if not are_valid_settings(body):
             return error("bad_request", 400)
         await run_in_threadpool(save_settings, body)
+        return JSONResponse({})
+
+    def connect_and_enable(app: str) -> None:
+        connect(app)
+        store.save_settings(replace(store.load_settings(), mcp=True))
+        on_change()
+
+    async def connect_app(request: Request) -> Response:
+        try:
+            app = (await request.json())["app"]
+        except (KeyError, TypeError, ValueError):
+            return error("bad_request", 400)
+        if app not in ("claude", "codex"):
+            return error("bad_request", 400)
+        try:
+            await run_in_threadpool(connect_and_enable, app)
+        except ConnectFailed as failure:
+            return error(failure.reason, 422)
         return JSONResponse({})
 
     def run_action(action: Callable[[], None]) -> Any:
@@ -170,8 +207,10 @@ def create_app(
             Route("/api/wipe", change_account("wipe"), methods=["POST"]),
             Route("/api/updates/read", mark_read, methods=["POST"]),
             Route("/api/settings", change_settings, methods=["POST"]),
+            Route("/api/connect", connect_app, methods=["POST"]),
             Route("/api/notify-test", run_action(send_test_notification), methods=["POST"]),
             Route("/api/quit", run_action(quit_app), methods=["POST"]),
+            Route(MCP_PATH, McpEndpoint(store, jobs, on_change)),
             Mount("/", StaticFiles(directory=find_ui_dir(), html=True)),
         ],
         middleware=[Middleware(BaseHTTPMiddleware, dispatch=guard)],
@@ -186,12 +225,17 @@ def are_valid_settings(body: Any) -> bool:
         ),
         "language": lambda value: value in ("vi", "en"),
         "notify": lambda value: isinstance(value, bool),
+        "mcp": lambda value: isinstance(value, bool),
         "setup_done": lambda value: isinstance(value, bool),
         "autostart": lambda value: isinstance(value, bool) and autostart.is_supported(),
     }
     return isinstance(body, dict) and all(
         name in validators and validators[name](value) for name, value in body.items()
     )
+
+
+def shell_command(command: list[str]) -> str:
+    return subprocess.list2cmdline(command) if sys.platform == "win32" else shlex.join(command)
 
 
 def error(reason: str, status_code: int) -> Response:

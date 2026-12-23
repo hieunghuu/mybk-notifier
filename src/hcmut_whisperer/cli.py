@@ -1,5 +1,6 @@
 import argparse
 import sys
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
@@ -146,6 +147,27 @@ def change_autostart(action: str) -> int:
     return 0
 
 
+def connect(store: Store, app: str) -> int:
+    from hcmut_whisperer.app.connect import SERVER_NAME, ConnectFailed
+    from hcmut_whisperer.app.connect import connect as write_config
+
+    app_name = {"claude": "Claude Desktop", "codex": "Codex"}[app]
+    try:
+        write_config(app)
+    except ConnectFailed as failure:
+        print(message(f"connect.{failure.reason}", app=app_name))
+        return 1
+    store.save_settings(replace(store.load_settings(), mcp=True))
+    print(message("connect.done", name=SERVER_NAME, app=app_name))
+    return 0
+
+
+def run_mcp_bridge(store: Store) -> int:
+    from hcmut_whisperer.mcp_server.bridge import run_bridge
+
+    return run_bridge(store)
+
+
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="hcmut")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -159,6 +181,10 @@ def parse_arguments() -> argparse.Namespace:
     commands.add_parser("check", help="check now and print updates")
     service_parser = commands.add_parser("service", help="start the app when you log in")
     service_parser.add_argument("action", choices=["install", "uninstall"])
+    mcp_parser = commands.add_parser("mcp", help="talk to an AI app, started by that app")
+    mcp_parser.add_argument("--stdio", action="store_true", required=True)
+    connect_parser = commands.add_parser("connect", help="add hcmut-please to an AI app")
+    connect_parser.add_argument("app", choices=["claude", "codex"])
     return parser.parse_args()
 
 
@@ -169,6 +195,8 @@ def main() -> int:
     try:
         if arguments.command == "service":
             return change_autostart(arguments.action)
+        if arguments.command == "connect":
+            return connect(Store(), arguments.app)
         if arguments.command == "start" and arguments.foreground:
             return run_in_foreground(Store())
         commands = {
@@ -177,6 +205,7 @@ def main() -> int:
             "login": login,
             "logout": logout,
             "check": check,
+            "mcp": run_mcp_bridge,
         }
         return commands[arguments.command](Store())
     except Timeout:

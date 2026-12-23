@@ -2,6 +2,7 @@ import logging
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from importlib.resources import files
 from typing import Any
 
@@ -56,6 +57,11 @@ class Tray:
                     enabled=lambda _: jobs.running is None,
                 ),
                 pystray.Menu.SEPARATOR,
+                item(
+                    lambda _: self._text("tray.mcp"),
+                    self._switch_mcp,
+                    checked=lambda _: store.load_settings().mcp,
+                ),
                 item(lambda _: self._text("tray.quit"), lambda: quit_app()),
             ),
         )
@@ -88,7 +94,7 @@ class Tray:
             unread_count,
             self._jobs.running,
             self._needs_sign_in(),
-            self._store.load_settings().language,
+            self._store.load_settings(),
         )
         if state == self._shown_state:
             return
@@ -96,6 +102,11 @@ class Tray:
         self._icon.icon = self._badge_image if unread_count else self._plain_image
         self._icon.title = f"{APP_TITLE}: {self._status_text()}"
         self._icon.update_menu()
+
+    def _switch_mcp(self) -> None:
+        settings = self._store.load_settings()
+        self._store.save_settings(replace(settings, mcp=not settings.mcp))
+        self.refresh()
 
     def _status_text(self) -> str:
         if self._jobs.running == "login":

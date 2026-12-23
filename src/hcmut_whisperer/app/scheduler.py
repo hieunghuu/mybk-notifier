@@ -53,8 +53,10 @@ class Scheduler:
             return False
         if self._last_attempt and now - self._last_attempt < RETRY_INTERVAL:
             return False
-        check_time = self._store.load_settings().check_time
-        if not is_check_due(self._store.load_status()["sources"], now, check_time):
+        settings = self._store.load_settings()
+        if not settings.setup_done:
+            return False
+        if not is_check_due(self._store.load_status()["sources"], now, settings.check_time):
             return False
         self._last_attempt = now
         return self._jobs.start("scheduled")

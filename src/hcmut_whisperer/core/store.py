@@ -24,6 +24,7 @@ class Settings:
     notify: bool = True
     language: str = "vi"
     setup_done: bool = False
+    mcp: bool = False
 
 
 class Store:
@@ -94,6 +95,9 @@ class Store:
         status = self.load_status()
         if status["student_code"] not in (None, session.student_code):
             self._delete_school_data()
+        if self.load_session() is None:
+            # Signing in from the setup page continues the setup. Renewing a session does not.
+            self.save_settings(replace(self.load_settings(), setup_done=False))
         self.save_session(session)
         self._write_json(self.status_path, {"student_code": session.student_code, "sources": {}})
 
@@ -112,7 +116,7 @@ class Store:
 
     def load_ui_key(self) -> bytes:
         if not self.ui_key_path.exists():
-            self._write_atomically(self.ui_key_path, secrets.token_bytes(32))
+            write_atomically(self.ui_key_path, secrets.token_bytes(32))
         return self.ui_key_path.read_bytes()
 
     def load_session(self) -> Session | None:
@@ -131,7 +135,7 @@ class Store:
             key = Fernet.generate_key().decode()
             keyring.set_password(KEYRING_SERVICE, KEYRING_USER, key)
         encrypted = Fernet(key).encrypt(json.dumps(asdict(session)).encode())
-        self._write_atomically(self.session_path, encrypted)
+        write_atomically(self.session_path, encrypted)
 
     def clear_session(self) -> None:
         self.session_path.unlink(missing_ok=True)
@@ -144,17 +148,18 @@ class Store:
         return json.loads(path.read_text(encoding="utf-8"))
 
     def _write_json(self, path: Path, value: Any) -> None:
-        self._write_atomically(path, json.dumps(value, ensure_ascii=False, indent=2).encode())
+        write_atomically(path, json.dumps(value, ensure_ascii=False, indent=2).encode())
 
-    def _write_atomically(self, path: Path, content: bytes) -> None:
-        descriptor, temporary_name = tempfile.mkstemp(dir=self.data_dir, prefix=f".{path.name}-")
-        temporary_path = Path(temporary_name)
-        try:
-            with os.fdopen(descriptor, "wb") as file:
-                file.write(content)
-                file.flush()
-                os.fsync(file.fileno())
-            temporary_path.replace(path)
-        except BaseException:
-            temporary_path.unlink(missing_ok=True)
-            raise
+
+def write_atomically(path: Path, content: bytes) -> None:
+    descriptor, temporary_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}-")
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+        temporary_path.replace(path)
+    except BaseException:
+        temporary_path.unlink(missing_ok=True)
+        raise
