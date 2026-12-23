@@ -1,3 +1,5 @@
+<img src="demo/assets/logo.svg" alt="huh? logo" width="160">
+
 # huh? hcmut whisperer
 
 After about 5 years as a student at HCMUT, I'm still not really into our LMS notifications.
@@ -9,7 +11,7 @@ So this app checks myBK and the LMS for you every morning, and tells you when so
 - New files, announcements and assignments on the LMS
 - Deadlines coming up in the next 3 days
 
-It is just my side project, **unofficial*. Use it at your own risk.
+It is just my side project, **unofficial**. Use it at your own risk.
 
 ## What you need
 
