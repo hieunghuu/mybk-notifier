@@ -20,7 +20,7 @@ It is just my side project, **unofficial*. Use it at your own risk.
 
 ## Where is my data?
 
-On your computer only, in the `.hcmut-whisperer` folder of your home folder. There is no server of mine and no tracking.
+On your computer only, in the `.hcmut-whisperer` folder of your home folder. There is no server of mine and no tracking. The one exception is what you ask Claude or Codex through MCP, see below.
 
 - The app never sees or saves your password. You type it on the school's own page.
 - Your sign-in session is saved encrypted.
@@ -86,12 +86,9 @@ On a Mac, run these from the project folder with `.venv/bin/` in front. On Windo
 
 In **Cài đặt → Bật MCP**, turn it on and click **Thêm vào Claude** or **Thêm vào Codex**. Restart that app, then ask something like "tuần này mình thi môn gì?".
 
-Your schedule and course names in the answer are sent to that AI. If you leave MCP off, AI apps cannot ask this app for anything.
+**Know this before you turn it on:** when you ask, the schedule and course information this app returns is sent to Anthropic (Claude) or OpenAI (Codex) if you use their cloud models. That is how these AI apps work, not a bug in this app. Your HCMUT password and sign-in session are never included.
 
-## Change the exam jokes
-
-The lines next to your exams are in `ui/exam-messages.json`. Edit the text or emoji, save, and reload the page.
-`up_to` is the number of days left: `"up_to": 7` is used from 7 days down to the next smaller number.
+If you leave MCP off, AI apps cannot ask this app for anything.
 
 ## Something is wrong?
 
