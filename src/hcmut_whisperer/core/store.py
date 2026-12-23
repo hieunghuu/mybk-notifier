@@ -35,6 +35,7 @@ class Store:
         self.inbox_lock = FileLock(data_dir / ".inbox.lock", timeout=10)
         self.snapshot_path = data_dir / "snapshot.json"
         self.inbox_path = data_dir / "inbox.json"
+        self.submitted_path = data_dir / "submitted.json"
         self.session_path = data_dir / "session.enc"
         self.status_path = data_dir / "status.json"
         self.ui_key_path = data_dir / "ui.key"
@@ -70,6 +71,19 @@ class Store:
 
     def _save_inbox(self, updates: list[Update]) -> None:
         self._write_json(self.inbox_path, [asdict(update) for update in updates])
+
+    def load_submitted(self) -> set[str]:
+        """Assignments the student marked as submitted, such as when a teammate handed them in."""
+        return set(self._read_json(self.submitted_path, []))
+
+    def mark_submitted(self, assignment_id: str, submitted: bool) -> None:
+        with self.inbox_lock:
+            assignment_ids = self.load_submitted()
+            if submitted:
+                assignment_ids.add(assignment_id)
+            else:
+                assignment_ids.discard(assignment_id)
+            self._write_json(self.submitted_path, sorted(assignment_ids))
 
     def load_settings(self) -> Settings:
         return Settings(**self._read_json(self.settings_path, {}))
@@ -112,6 +126,7 @@ class Store:
     def _delete_school_data(self) -> None:
         with self.inbox_lock:
             self.inbox_path.unlink(missing_ok=True)
+            self.submitted_path.unlink(missing_ok=True)
         self.snapshot_path.unlink(missing_ok=True)
 
     def load_ui_key(self) -> bytes:

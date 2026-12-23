@@ -1,0 +1,11 @@
+{
+  "days_left": [
+    { "up_to": 0, "emoji": "", "vi": "Lên thớt rồi fen. Nhớ mang thẻ sinh viên.", "en": "Exam day, bro. Bring your student card." },
+    { "up_to": 1, "emoji": "", "vi": "Good luck, don't be cooked.", "en": "Good luck, don't be cooked." },
+    { "up_to": 3, "emoji": "", "vi": "Vẫn còn kịp. Chắc vậy :))", "en": "There is still time. Probably :))" },
+    { "up_to": 7, "emoji": "", "vi": "Ôn dần đi là vừa fen :>>", "en": "You should be prepared by now, bro :>>" },
+    { "up_to": 999, "emoji": "", "vi": "", "en": "" }
+  ],
+  "in_progress": { "emoji": "", "vi": "Đang thi?", "en": "Bro, why are you on this app right now?" },
+  "done": { "emoji": "", "vi": "ổn khum fen?", "en": "You're not cooked, right?" }
+}

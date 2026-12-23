@@ -7,7 +7,7 @@ from typing import Any
 from filelock import Timeout
 
 from hcmut_whisperer.core.auth import SignInError, sign_in
-from hcmut_whisperer.core.check import CheckResult, NotSignedIn, check_now
+from hcmut_whisperer.core.check import CheckedTooRecently, CheckResult, NotSignedIn, check_now
 from hcmut_whisperer.core.models import HCMUT_TIMEZONE, Update
 from hcmut_whisperer.core.store import Store
 from hcmut_whisperer.messages import message
@@ -37,9 +37,12 @@ def logout(store: Store) -> int:
 
 def check(store: Store) -> int:
     try:
-        result = check_now(store, datetime.now(HCMUT_TIMEZONE))
+        result = check_now(store, datetime.now(HCMUT_TIMEZONE), use_cache=False)
     except NotSignedIn:
         print(message("login.required"))
+        return 1
+    except CheckedTooRecently:
+        print(message("check.too_soon"))
         return 1
     print("\n".join(describe_result(result)))
     return 1 if result.failures else 0
@@ -53,8 +56,6 @@ def describe_result(result: CheckResult) -> list[str]:
             lines += describe_update(update)
     if result.baselines:
         lines.append(message("check.baseline", sources=source_names(result.baselines)))
-    if result.cached:
-        lines.append(message("check.cached", sources=source_names(result.cached)))
     for source, error in result.failures.items():
         reason = message(f"reason.{error.reason}", detail=error.detail)
         lines.append(message("check.failed", source=message(f"source.{source}"), reason=reason))

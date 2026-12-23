@@ -23,6 +23,7 @@ from hcmut_whisperer.api.jobs import Jobs
 from hcmut_whisperer.api.view import build_state
 from hcmut_whisperer.app import autostart
 from hcmut_whisperer.app.connect import ConnectFailed, bridge_command, connect
+from hcmut_whisperer.core.check import next_manual_check
 from hcmut_whisperer.core.models import HCMUT_TIMEZONE
 from hcmut_whisperer.core.store import Store
 from hcmut_whisperer.mcp_server.endpoint import McpEndpoint
@@ -111,10 +112,16 @@ def create_app(
         return response
 
     def state(_: Request) -> Response:
-        job = {"running": jobs.running, "last": jobs.last}
+        now = datetime.now(HCMUT_TIMEZONE)
+        next_check = next_manual_check(store, now)
+        job = {
+            "running": jobs.running,
+            "last": jobs.last,
+            "next_check": next_check.isoformat() if next_check else None,
+        }
         return JSONResponse(
             {
-                **build_state(store, datetime.now(HCMUT_TIMEZONE)),
+                **build_state(store, now),
                 "job": job,
                 "settings": asdict(store.load_settings()),
                 "autostart": autostart.is_enabled() if autostart.is_supported() else None,
@@ -167,6 +174,8 @@ def create_app(
 
     def start_job(kind: str) -> Any:
         def handler(_: Request) -> Response:
+            if kind == "check" and next_manual_check(store, datetime.now(HCMUT_TIMEZONE)):
+                return error("too_soon", 429)
             return JSONResponse({}, 202) if jobs.start(kind) else error("busy", 409)
 
         return handler
@@ -196,6 +205,24 @@ def create_app(
         on_change()
         return JSONResponse({})
 
+    def save_submitted(assignment_id: str, submitted: bool) -> bool:
+        assignments = store.load_snapshot().get("lms", {}).get("data", {}).get("assignments", {})
+        if assignment_id not in assignments:
+            return False
+        store.mark_submitted(assignment_id, submitted)
+        return True
+
+    async def mark_submitted(request: Request) -> Response:
+        try:
+            body = await request.json()
+            assignment_id = str(body["id"])
+            submitted = bool(body["submitted"])
+        except (KeyError, TypeError, ValueError):
+            return error("bad_request", 400)
+        if not await run_in_threadpool(save_submitted, assignment_id, submitted):
+            return error("not_found", 404)
+        return JSONResponse({})
+
     return Starlette(
         routes=[
             Route("/api/health", health),
@@ -206,6 +233,7 @@ def create_app(
             Route("/api/logout", change_account("logout"), methods=["POST"]),
             Route("/api/wipe", change_account("wipe"), methods=["POST"]),
             Route("/api/updates/read", mark_read, methods=["POST"]),
+            Route("/api/assignments/submitted", mark_submitted, methods=["POST"]),
             Route("/api/settings", change_settings, methods=["POST"]),
             Route("/api/connect", connect_app, methods=["POST"]),
             Route("/api/notify-test", run_action(send_test_notification), methods=["POST"]),

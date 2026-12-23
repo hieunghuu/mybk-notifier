@@ -30,6 +30,7 @@ def build_state(store: Store, now: datetime) -> dict[str, Any]:
     exams = snapshot.get("exams", {}).get("data", {"semester": None, "items": {}})
     classes = snapshot.get("classes", {}).get("data", {"semester": None, "items": {}})
     assignments = snapshot.get("lms", {}).get("data", {}).get("assignments", {})
+    submitted_ids = store.load_submitted()
     timed_classes, loose_classes = view_classes(classes["items"])
     return {
         "now": to_local_minute(now),
@@ -45,13 +46,19 @@ def build_state(store: Store, now: datetime) -> dict[str, Any]:
                 "id": item_id,
                 **view_course(item),
                 "title": item["title"],
-                "status": item["status"],
+                **view_status(item["status"], item_id in submitted_ids),
                 "due": to_local_minute(item["due"]),
                 "link": safe_link(item["url"]),
             }
             for item_id, item in assignments.items()
         ],
     }
+
+
+def view_status(lms_status: str, is_marked: bool) -> dict[str, Any]:
+    if is_marked and lms_status not in ("sent", "graded"):
+        return {"status": "sent", "marked": True}
+    return {"status": lms_status, "marked": False}
 
 
 def view_sources(statuses: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, Any]:

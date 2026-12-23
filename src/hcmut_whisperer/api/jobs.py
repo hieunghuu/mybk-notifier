@@ -8,7 +8,7 @@ from typing import Any
 from filelock import Timeout
 
 from hcmut_whisperer.core.auth import SignInError, sign_in_in_child_process
-from hcmut_whisperer.core.check import CheckResult, NotSignedIn, check_now
+from hcmut_whisperer.core.check import CheckedTooRecently, CheckResult, NotSignedIn, check_now
 from hcmut_whisperer.core.models import HCMUT_TIMEZONE, Session
 from hcmut_whisperer.core.store import Store
 
@@ -31,7 +31,7 @@ class Jobs:
         self,
         store: Store,
         sign_in: Callable[[], Session] = sign_in_in_child_process,
-        check: Callable[[Store, datetime], CheckResult] = check_now,
+        check: Callable[[Store, datetime, bool], CheckResult] = check_now,
     ) -> None:
         self._store = store
         self._sign_in = sign_in
@@ -43,17 +43,17 @@ class Jobs:
         self.on_change: Callable[[], None] = lambda: None
         self.on_finish: Callable[[JobOutcome], None] = lambda _: None
 
-    def start(self, kind: str, announce: bool = False) -> bool:
+    def start(self, kind: str, announce: bool = False, use_cache: bool = False) -> bool:
         """`announce` asks for a notification even when nothing changed."""
         with self._lock:
             if self.running:
                 return False
             self.running = kind
-        threading.Thread(target=self._run, args=(kind, announce), daemon=True).start()
+        threading.Thread(target=self._run, args=(kind, announce, use_cache), daemon=True).start()
         self.on_change()
         return True
 
-    def _run(self, kind: str, announce: bool) -> None:
+    def _run(self, kind: str, announce: bool, use_cache: bool) -> None:
         reason = None
         result = None
         try:
@@ -63,13 +63,15 @@ class Jobs:
                     self._store.start_session(session)
                 self.running = "check"
                 self.on_change()
-            result = self._check(self._store, datetime.now(HCMUT_TIMEZONE))
+            result = self._check(self._store, datetime.now(HCMUT_TIMEZONE), use_cache)
             if result.cached and not result.failures and not result.updates:
                 reason = "cached"
         except SignInError as error:
             reason = error.reason
         except NotSignedIn:
             reason = "not_signed_in"
+        except CheckedTooRecently:
+            reason = "too_soon"
         except Timeout:
             reason = "busy"
         except Exception as error:  # noqa: BLE001
@@ -78,7 +80,12 @@ class Jobs:
             reason = "unexpected"
         with self._lock:
             self._finished_count += 1
-            self.last = {"id": self._finished_count, "kind": kind, "reason": reason}
+            self.last = {
+                "id": self._finished_count,
+                "kind": kind,
+                "reason": reason,
+                "updates": len(result.updates) if result else 0,
+            }
             self.running = None
         log_outcome(kind, reason, result)
         self.on_change()

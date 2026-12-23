@@ -39,6 +39,6 @@ def compose_notification(outcome: JobOutcome, settings: Settings) -> tuple[str, 
 
     if not outcome.announce:
         return None
-    if failures or outcome.reason not in (None, "cached"):
+    if failures or outcome.reason not in (None, "cached", "too_soon"):
         return message("notify.failed", language), message("notify.failed_help", language)
     return message("notify.nothing", language), message("notify.nothing_help", language)

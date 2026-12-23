@@ -24,8 +24,8 @@
   const stored = () => { try { return localStorage.getItem('lang'); } catch { return ''; } };
   // view: loading, locked (opened without a valid link), off (app not running) or ready.
   const S = { lang: stored() === 'en' ? 'en' : 'vi', view: 'loading', updates: [], read: 'all', type: 'all', course: 'all', week: 0, tab: 'class' };
-  const ROUTES = [['tong-quan', () => L('Tổng quan'), 'house'], ['cap-nhat', () => L('Cập nhật'), 'bell'], ['lich', () => L('Lịch'), 'calendar-days'], ['han-nop', () => L('Hạn nộp'), 'clipboard-list'], ['cai-dat', () => L('Cài đặt'), 'settings']];
-  const route = () => ROUTES.some(r => r[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'tong-quan';
+  const ROUTES = [['overview', () => L('Tổng quan'), 'house'], ['updates', () => L('Cập nhật'), 'bell'], ['schedule', () => L('Lịch'), 'calendar-days'], ['deadlines', () => L('Hạn nộp'), 'clipboard-list'], ['settings', () => L('Cài đặt'), 'settings']];
+  const route = () => ROUTES.some(r => r[0] === location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
   const RANK = ['exam', 'deadline', 'class', 'assignment', 'news', 'material', 'file'], rank = u => RANK.indexOf(u.type);
   const unread = () => S.updates.filter(u => !u.read), courses = () => [...new Map(S.updates.map(u => [u.code, u.course]))];
 
@@ -86,20 +86,35 @@
     }[u.type]?.() || {};
     return { ...u, title: u.name, ...x, gcal: gcal(x.ev) };
   };
-  const item = (u, compact) => U.UpdateItem({ ...say(u), compact });
+  const added = new Set();
+  // Someone who adds the new exam time may still have the old event. A removed exam always needs the reminder.
+  const item = (u, compact) => { const x = say(u); return U.UpdateItem({ ...x, compact, tip: x.gone || added.has(u.id) ? x.tip : '' }); };
 
   // Deadlines
   const due = d => { const t = new Date(d.due), open = d.status !== 'sent' && d.status !== 'graded', n = daysTo(t); return { ...d, open, t, time: hm(t), day: rel(t)?.toLowerCase() || dow(t) + ' ' + dm(t), urgency: !open ? '' : t < NOW ? 'overdue' : n <= 3 ? 'soon' : n <= 7 ? 'week' : '', gcal: gcal(evDue({ ...d, name: d.title })) }; };
   const dues = () => D.deadlines.map(due).sort((a, b) => a.t - b.t);
-  const nextClass = () => D.classes.flatMap(c => c.dates.map(d => ({ ...c, d }))).filter(c => `${c.d}T${c.end}` > D.now).sort((a, b) => (a.d + a.start).localeCompare(b.d + b.start))[0];
-  const nextExam = () => D.exams.filter(e => (e.end || e.start || '') > D.now).sort((a, b) => a.start.localeCompare(b.start))[0];
-  const checkButton = () => Button({ label: L('Check ngay'), icon: 'refresh-cw', act: 'check', busy: busy(), disabled: !!running() });
+  const weekClasses = () => { const last = isoDate(new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() + 6)); return D.classes.flatMap(c => c.dates.map(d => ({ ...c, d }))).filter(c => c.d <= last && `${c.d}T${c.end}` > D.now).sort((a, b) => (a.d + a.start).localeCompare(b.d + b.start)); };
+
+  // Exams
+  const isPast = e => !!e.date && (e.end || e.start || e.date + 'T23:59') < D.now;
+  const examsInOrder = () => [...D.exams].sort((a, b) => isPast(a) - isPast(b) || (a.start || a.date || '9').localeCompare(b.start || b.date || '9'));
+  // Jokes next to the exams, from exam-messages.json. Without that file the exams still show their status.
+  let examMessages = null;
+  function examStage(e) {
+    const stage = (status, entry) => ({ status, wish: entry?.[S.lang], emoji: entry?.emoji });
+    if (!e.date) return {};
+    if (isPast(e)) return stage(L('Đã thi|status'), examMessages?.done);
+    if (e.start && e.start <= D.now) return stage(L('Đang thi'), examMessages?.in_progress);
+    const n = daysTo(new Date(e.date + 'T00:00'));
+    return stage(n === 0 ? L('Hôm nay') : n === 1 ? L('Ngày mai') : L('Còn {n} ngày', { n }), examMessages?.days_left?.find(entry => n <= entry.up_to));
+  }
+  const nextCheck = () => D.job.next_check && hm(new Date(D.job.next_check));
+  const checkButton = () => Button({ label: nextCheck() && !running() ? L('Check lại lúc {time}', { time: nextCheck() }) : L('Check ngay'), icon: 'refresh-cw', act: 'check', busy: busy(), disabled: !!running() || !!nextCheck() });
 
   function examList() {
-    const past = e => !!e.start && (e.end || e.start) < D.now;
-    const row = e => `<article class="row ${past(e) ? 'past' : ''}"><div class="t"><p class="name">${esc(e.course)}</p><p class="sub num">${esc(L(e.term))}, ${examTime(e)}</p><p class="sub">${esc(e.code)}, ${esc(e.group)}</p>${e.from ? `<p class="moved">${Icon('file-pen-line')}${esc(L('Đổi từ {from}', e))}</p>` : ''}</div>${U.RoomPlate({ room: e.room })}${past(e) || !e.start ? '' : `<div class="acts">${Button({ label: L('Thêm vào lịch'), href: gcal(evExam(e)), name: L('Thêm vào lịch') + ': ' + e.course })}</div>`}</article>`;
-    const sorted = [...D.exams].sort((a, b) => (a.start || '9').localeCompare(b.start || '9')), section = (title, list) => list.length ? `<section class="exams"><h2>${title}</h2><div class="card">${list.map(row).join('')}</div></section>` : '';
-    return section(L('Sắp thi'), sorted.filter(e => !past(e))) + section(L('Đã thi'), sorted.filter(past)) || U.EmptyState({ plain: true, title: L('Chưa có lịch thi') });
+    const row = e => `<article class="row ${isPast(e) ? 'past' : ''}"><div class="t"><p class="name">${esc(e.course)}</p><p class="sub num">${esc(L(e.term))}, ${examTime(e)}</p><p class="sub">${esc(e.code)}, ${esc(e.group)}</p>${e.from ? `<p class="moved">${Icon('file-pen-line')}${esc(L('Đổi từ {from}', e))}</p>` : ''}</div>${U.RoomPlate({ room: e.room })}${isPast(e) || !e.start ? '' : `<div class="acts">${Button({ label: L('Thêm vào lịch'), href: gcal(evExam(e)), name: L('Thêm vào lịch') + ': ' + e.course })}</div>`}</article>`;
+    const sorted = examsInOrder(), section = (title, list) => list.length ? `<section class="exams"><h2>${title}</h2><div class="card">${list.map(row).join('')}</div></section>` : '';
+    return section(L('Sắp thi'), sorted.filter(e => !isPast(e))) + section(L('Đã thi'), sorted.filter(isPast)) || U.EmptyState({ plain: true, title: L('Chưa có lịch thi') });
   }
 
   const isoDate = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
@@ -107,11 +122,11 @@
     const mon = new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - (NOW.getDay() + 6) % 7 + S.week * 7), dayCount = D.classes.some(c => c.dow === 0) ? 7 : 6;
     const days = Array.from({ length: dayCount }, (_, i) => new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i)), last = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
     const at = d => D.classes.filter(c => c.dates.includes(isoDate(d))).sort((a, b) => a.start.localeCompare(b.start)), any = days.some(d => at(d).length);
-    const hours = D.classes.flatMap(c => [+c.start.slice(0, 2), Math.ceil(+c.end.slice(0, 2) + c.end.slice(3) / 60)]), from = Math.min(7, ...hours), to = Math.max(18, ...hours);
-    const row = time => { const [h, m] = time.split(':'); return 2 + (h - from) * 2 + Math.round(m / 30); };
-    const grid = `<div class="timetable card" style="--days:${dayCount};--rows:${(to - from) * 2}">${days.map((d, i) => `<div class="dh ${daysTo(d) ? '' : 'today'}" style="grid-row:1;grid-column:${i + 2}"><b>${cap(dow(d))}</b><span class="num">${dm(d)}${daysTo(d) ? '' : `<span class="sr">, ${L('hôm nay')}</span>`}</span></div><div class="rule" style="grid-column:${i + 2}"></div>`).join('')}
-        ${Array.from({ length: to - from }, (_, i) => `<div class="hour num" style="grid-row:${2 + i * 2}/span 2">${p2(from + i)}:00</div>`).join('')}
-        ${days.flatMap((d, i) => at(d).map(c => U.ClassBlock(c).replace('<div ', `<div style="grid-column:${i + 2};grid-row:${row(c.start)}/${row(c.end)}" `))).join('')}</div>
+    const shown = days.flatMap(at), week = any && weekTimeline(shown);
+    const grid = any && `<div class="timetable card" style="--days:${dayCount};--rows:${week.rowCount}">${days.map((d, i) => `<div class="dh ${daysTo(d) ? '' : 'today'}" style="grid-row:1;grid-column:${i + 2}"><b>${cap(dow(d))}</b><span class="num">${dm(d)}${daysTo(d) ? '' : `<span class="sr">, ${L('hôm nay')}</span>`}</span></div><div class="rule" style="grid-column:${i + 2}"></div>`).join('')}
+        ${week.hours.map(h => `<div class="hour num" style="grid-row:${h.line}/span 2">${p2(h.hour)}:00</div>`).join('')}
+        ${week.gaps.map(g => `<div class="gap num" style="grid-row:${g.line}">${L('Trống {from}–{to}', { from: p2(g.from) + ':00', to: p2(g.to) + ':00' })}</div>`).join('')}
+        ${days.flatMap((d, i) => at(d).map(c => U.ClassBlock(c).replace('<div ', `<div style="grid-column:${i + 2};grid-row:${week.row(c.start)}/${week.row(c.end)}" `))).join('')}</div>
       <ul class="daylist">${days.filter(d => at(d).length).map(d => `<li><h2>${dayName(d)}</h2>${at(d).map(U.ClassBlock).join('')}</li>`).join('')}</ul>`;
     return `<div class="acts"><b class="num">${dm(days[0])} – ${dm(last)}</b>${Button({ icon: 'chevron-left', kind: 'quiet', name: L('Tuần trước'), act: 'week', id: '-1' })}${Button({ label: L('Tuần này'), act: 'week', id: '0', disabled: !S.week })}${Button({ icon: 'chevron-right', kind: 'quiet', name: L('Tuần sau'), act: 'week', id: '1' })}</div></div>
       ${any ? grid : U.EmptyState({ plain: true, title: L('Tuần này không có lịch học') })}
@@ -119,24 +134,29 @@
   }
 
   const V = {
-    'tong-quan'() {
-      const un = unread().sort((a, b) => rank(a) - rank(b)), ex = un.filter(u => u.type === 'exam'), rest = un.filter(u => u.type !== 'exam');
-      const c = nextClass(), e = nextExam(), due3 = dues().filter(d => d.urgency && d.urgency !== 'week'), missed = failed().map(([site]) => site);
+    overview() {
+      const un = unread().sort((a, b) => rank(a) - rank(b)), ex = un.filter(u => u.type === 'exam'), listed = u => u.type === 'deadline' && due3.some(d => d.link && d.link === u.link);
+      const due3 = dues().filter(d => d.urgency && d.urgency !== 'week'), missed = failed().map(([site]) => site);
+      // A reminder for work that is already under Hạn nộp would only say it twice.
+      const rest = un.filter(u => u.type !== 'exam' && !listed(u));
       const title = !hasData() ? L(busy() ? 'Đang check lần đầu' : 'Chưa check lần nào') : un.length ? L('{n} cập nhật mới', { n: un.length }) : missed.length ? L('Chưa check được hết') : L('Không có gì mới');
       // Never say nothing changed on a site that could not be checked.
       const gap = missed.length && !busy() ? L('Chưa check được {sites}.', { sites: missed.join(', ') }) : '';
       const top = ex.length ? `<h2 class="sr">${L('Lịch thi vừa đổi')}</h2>${ex.map(u => item(u)).join('')}` : '';
-      const upNext = (c ? U.NextUp({ room: c.room, course: c.course, when: `${cap(rel(new Date(c.d + 'T00:00')) || dayMonth(c.d))}, ${c.start}–${c.end}, ${c.campus}` }) : '') + (e ? U.NextUp({ room: e.room, course: L('Thi {course}', e), when: cap(examTime(e)) }) : '');
+      const examRows = examsInOrder().map(e => U.NextUp({ room: e.room, course: e.course, when: cap(examTime(e)), past: isPast(e), ...examStage(e) })).join('');
+      const classRows = weekClasses().map(c => U.NextUp({ room: c.room, course: c.course, when: [cap(rel(new Date(c.d + 'T00:00')) || dayMonth(c.d)), `${c.start}–${c.end}`, c.campus].filter(Boolean).join(', ') })).join('');
+      const block = (name, title, rows, none) => `<section class="${name}"><h2>${title}</h2><div class="card">${rows || `<p class="row">${none}</p>`}</div></section>`;
       return `<div class="head"><div><h1>${title}</h1>${gap ? `<p class="lead">${gap}</p>` : ''}</div>
         <div class="acts"><span class="sub num" role="status">${busy() ? L('Đang check…') : checkedAt()}</span>${checkButton()}</div></div>${banners()}
-      <div class="home ${!un.length ? 'plan' : top ? '' : 'calm'}">${top ? `<div class="slot">${top}</div>` : ''}
-        <section class="up"><h2>${L('Sắp tới')}</h2><div class="card">${upNext || `<p class="row">${L('Không có lịch sắp tới')}</p>`}</div></section>
-        ${rest.length ? `<section class="rest"><h2>${L('Mới')}</h2><div class="card">${rest.slice(0, 4).map(u => item(u, true)).join('')}<a class="all" href="#cap-nhat">${L('Xem tất cả')}${Icon('chevron-right')}</a></div></section>` : ''}
-        <section class="due3"><h2>${L('Hạn nộp')}</h2><div class="card">${due3.map(d => U.DeadlineItem({ ...d, compact: true })).join('') || `<p class="row">${L('Không có bài nào')}</p>`}</div></section>
+      <div class="home ${top ? '' : rest.length ? 'calm' : 'plan'}">${top ? `<div class="slot">${top}</div>` : ''}
+        <div class="aside">${block('due3', L('Hạn nộp'), due3.map(d => U.DeadlineItem({ ...d, compact: true })).join(''), L('Không có bài nào'))}
+        ${block('exams-all', L('Lịch thi'), examRows, L('Chưa có lịch thi'))}
+        ${block('classes-week', L('Lớp trong 7 ngày tới'), classRows, L('Không có lớp nào'))}</div>
+        ${rest.length ? `<section class="rest"><h2>${L('Mới')}</h2><div class="card">${rest.slice(0, 4).map(u => item(u, true)).join('')}<a class="all" href="#updates">${L('Xem tất cả')}${Icon('chevron-right')}</a></div></section>` : ''}
       </div>`;
     },
 
-    'cap-nhat'() {
+    updates() {
       const all = S.updates, n = unread().length, vis = all.filter(u => (S.read === 'all' || !u.read) && (S.course === 'all' || u.code === S.course)), list = vis.filter(u => S.type === 'all' || u.type === S.type);
       const types = RANK.filter(t => all.some(u => u.type === t)), days = [...new Set(list.map(u => u.date))].sort().reverse();
       if (!all.length) return `<h1>${L('Cập nhật')}</h1>${banners()}${U.EmptyState({ title: L('Chưa có cập nhật'), text: L('Thay đổi sẽ hiện sau lần check tới.') })}`;
@@ -148,7 +168,7 @@
       ${days.map(day).join('') || (S.read === 'new' && !n ? U.EmptyState({ quiet: true, title: L('Đã đọc hết') }) : U.EmptyState({ plain: true, title: L('Không có kết quả'), action: { label: L('Bỏ lọc'), act: 'clear' } }))}`;
     },
 
-    lich() {
+    schedule() {
       const sem = D.semester, name = sem ? L('Học kỳ {n}, {years}', { n: sem[4], years: `${sem.slice(0, 4)}–${+sem.slice(0, 4) + 1}` }) : '';
       const head = `<div class="head"><h1>${L('Lịch')}</h1><div class="acts"><span class="sub num">${name}</span>${Button({ label: L('Tải .ics'), icon: 'download', act: 'icsall', disabled: !D.classes.length && !D.exams.length, name: L('Tải .ics cả học kỳ') })}</div></div>${banners()}
         <div class="head">${U.Segmented({ name: 'tab', label: L('Loại lịch'), value: S.tab, items: [['class', L('Lịch học')], ['exam', L('Lịch thi')]] })}`;
@@ -156,27 +176,29 @@
       return head + (S.tab === 'exam' ? '</div>' + examList() : weekView());
     },
 
-    'han-nop'() {
+    deadlines() {
       const a = dues(), g = [[L('Quá hạn'), a.filter(d => d.urgency === 'overdue')], [L('3 ngày tới'), a.filter(d => d.urgency === 'soon')], [L('Để sau'), a.filter(d => d.open && (!d.urgency || d.urgency === 'week'))], [L('Đã xong'), a.filter(d => !d.open).reverse()]];
       return `<h1>${L('Hạn nộp')}</h1>${banners()}${g.filter(x => x[1].length).map(([t, l]) => `<section class="day"><h2>${t}</h2><div class="card">${l.map(d => U.DeadlineItem(d)).join('')}</div></section>`).join('') || U.EmptyState({ plain: true, title: L('Không có bài nào') })}`;
     },
 
-    'cai-dat'() {
+    settings() {
       const s = D.settings, boot = D.autostart === null ? '' : U.Switch({ id: 'autostart', label: L('Chạy khi mở máy'), on: D.autostart });
       const group = (t, b) => `<section class="set"><h2>${t}</h2><div class="card">${b}</div></section>`, off = running() ? 'disabled' : '';
-      const does = (label, act) => `<button type="button" class="do" data-act="${act}" data-id="" ${off}>${esc(label)}</button>`;
+      const does = (label, act, id = '') => `<button type="button" class="do" data-act="${act}" data-id="${id}" ${off}>${esc(label)}</button>`;
       return `<h1>${L('Cài đặt')}</h1>${banners()}<div class="sets">
       ${group(L('Tài khoản'), `<p><b class="num">${esc(D.account)}</b><span class="sub">${failed().some(([, s]) => s.state === 'login') ? L('Hết phiên') : L('Đã đăng nhập')}</span></p>${does(L('Đăng nhập lại'), 'login')}${does(L('Đăng xuất'), 'logout')}`)}
       ${group(L('Chung'), `<label for="check_time">${L('Check mỗi ngày')}<input type="time" id="check_time" value="${esc(s.check_time)}" required></label>${boot}<label for="lang">${L('Ngôn ngữ')}<select id="lang">${LANGS.map(([k, n]) => `<option value="${k}" lang="${k}" ${k === S.lang ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label for="theme">${L('Giao diện')}<select id="theme">${THEMES.map(([k, name]) => `<option value="${k}" ${k === theme() ? 'selected' : ''}>${name()}</option>`).join('')}</select></label>`)}
       ${group(L('Thông báo|settings'), U.Switch({ id: 'notify', label: L('Máy tính'), on: s.notify }) + does(L('Gửi thử'), 'test'))}
+      ${group(L('Bật MCP'), U.Switch({ id: 'mcp', label: 'MCP', on: s.mcp }) + `<p class="sub">${L('Cho Claude, Codex hỏi lịch và hạn nộp của bạn.')}</p>` + (s.mcp ? `${does(L('Thêm vào Claude'), 'ai', 'claude')}${does(L('Thêm vào Codex'), 'ai', 'codex')}<div class="command"><span class="sub">${L('Tự thêm: trong app AI, tạo MCP server mới kiểu STDIO, đặt tên hcmut-please rồi dán lệnh dưới đây. Custom connector bằng URL (như trên claude.ai) không dùng được, vì app chỉ chạy trên máy bạn.')}</span><code tabindex="0">${esc(D.mcp_command)}</code>${Button({ label: L('Sao chép'), icon: 'copy', act: 'copy' })}</div>` : ''))}
       ${group(L('Dữ liệu'), `<details class="log"><summary>${L('Nhật ký')}</summary><pre tabindex="0">${esc([...D.log].reverse().join('\n')) || L('Chưa có gì')}</pre></details>` + does(L('Xóa toàn bộ dữ liệu'), 'wipe'))}
       <p class="sub foot" lang="en">Just a side project, not an official product. Probably held together by coffee and bugs. Use at your own risk. ☕🐛</p></div>`;
     },
   };
 
   const LOGIN_FAILED = { cancelled: 'Đã hủy đăng nhập.', timed_out: 'Quá thời gian đăng nhập.', browser_missing: 'Cần cài Chrome, Edge hoặc Brave.', lms_token_missing: 'LMS không cấp quyền truy cập.' };
-  const CHECK_FAILED = { cached: 'Vừa check chưa đầy 15 phút trước.', busy: 'Đang có một lần check khác.', not_signed_in: 'Cần đăng nhập' };
-  const jobMessage = job => job.kind === 'login' && job.reason && !(job.reason in CHECK_FAILED) ? L(LOGIN_FAILED[job.reason] || 'Đăng nhập chưa được, thử lại nhé.') : job.reason ? L(CHECK_FAILED[job.reason] || 'Có lỗi khi check, thử lại nhé.') : L('Check xong');
+  const CHECK_FAILED = { too_soon: 'Vừa check xong, đợi vài phút rồi check lại nhé.', busy: 'Đang có một lần check khác.', not_signed_in: 'Cần đăng nhập' };
+  const checkMessage = job => job.updates ? L('Check xong, có {n} thay đổi', { n: job.updates }) : failed().length ? L('Chưa check được {sites}.', { sites: failed().map(([site]) => site).join(', ') }) : L('Check xong, không có thay đổi');
+  const jobMessage = job => job.reason === 'cached' ? checkMessage(job) : job.kind === 'login' && job.reason && !(job.reason in CHECK_FAILED) ? L(LOGIN_FAILED[job.reason] || 'Đăng nhập chưa được, thử lại nhé.') : job.reason ? L(CHECK_FAILED[job.reason] || 'Có lỗi khi check, thử lại nhé.') : checkMessage(job);
 
   function setupView() {
     const waiting = running() === 'login', ok = !!D.account && !waiting, s = D.settings, last = D.job.last?.kind === 'login' && D.job.last.reason;
@@ -184,7 +206,8 @@
       : `<p class="sub">${last ? esc(jobMessage(D.job.last)) : L('Mở trang đăng nhập của trường. App không lưu mật khẩu.')}</p><div>${Button({ label: last ? L('Thử lại') : L('Đăng nhập'), act: 'login', kind: 'primary', disabled: !!running() })}</div>`;
     return `<main id="main" tabindex="-1" class="setup">${U.Logo({ label: 'hcmut whisperer' })}<h1>${L('Thiết lập')}</h1>${U.Segmented({ name: 'lang', label: L('Ngôn ngữ'), value: S.lang, items: LANGS })}<ol class="card">${U.SetupStep({ no: 1, title: L('Đăng nhập HCMUT'), state: ok ? 'done' : 'now', body: login })}
     ${U.SetupStep({ no: 2, title: L('Thông báo|settings'), state: ok ? 'now' : 'wait', body: ok ? U.Switch({ id: 'notify', label: L('Máy tính'), on: s.notify }) + `<div>${Button({ label: L('Gửi thử'), act: 'test' })}</div>` : '' })}
-    ${D.autostart === null ? '' : U.SetupStep({ no: 3, title: L('Khởi động (tùy chọn)'), state: ok ? 'now' : 'wait', body: ok ? U.Switch({ id: 'autostart', label: L('Chạy khi mở máy'), on: D.autostart }) + `<p class="sub">${L('App tự check lúc {time} mỗi ngày, khi máy đang mở.', { time: esc(s.check_time) })}</p>` : '' })}</ol>
+    ${D.autostart === null ? '' : U.SetupStep({ no: 3, title: L('Khởi động (tùy chọn)'), state: ok ? 'now' : 'wait', body: ok ? U.Switch({ id: 'autostart', label: L('Chạy khi mở máy'), on: D.autostart }) + `<p class="sub">${L('App tự check lúc {time} mỗi ngày, khi máy đang mở.', { time: esc(s.check_time) })}</p>` : '' })}
+    ${U.SetupStep({ no: D.autostart === null ? 3 : 4, title: L('Bật MCP (tùy chọn)'), state: ok ? 'now' : 'wait', body: ok ? U.Switch({ id: 'mcp', label: 'MCP', on: s.mcp }) + `<p class="sub">${L('Cho Claude, Codex hỏi lịch và hạn nộp của bạn.')}</p>` + (s.mcp ? `<div class="acts">${Button({ label: L('Thêm vào Claude'), act: 'ai', id: 'claude' })}${Button({ label: L('Thêm vào Codex'), act: 'ai', id: 'codex' })}</div>` : '') : '' })}</ol>
     ${ok ? `<div>${Button({ label: L('Xong'), kind: 'primary', act: 'finish' })}</div>` : ''}
     <p class="sub" lang="en">Just a side project, not an official product. Probably held together by coffee and bugs. Use at your own risk.</p></main>`;
   }
@@ -201,9 +224,11 @@
     if (VIEWS[S.view]) $('#app').innerHTML = VIEWS[S.view]();
     else if (setup()) $('#app').innerHTML = setupView();
     else {
-      $('#app').innerHTML = `<div class="shell"><header class="side"><p class="brand">${U.Logo()}hcmut whisperer</p>
-      <nav aria-label="${L('Chính')}">${ROUTES.map(([k, l, i]) => `<a href="#${k}" ${k === r ? 'aria-current="page"' : ''}>${Icon(i)}<span>${l()}</span>${k === 'cap-nhat' && n ? `<span class="count">${n}<span class="sr"> ${L('chưa đọc')}</span></span>` : ''}</a>`).join('')}</nav>
-      ${U.StatusList({ items: sources() })}</header>
+      // Narrow screens spend a full row on the sites only when one of them needs attention.
+      const calm = sources().every(([, state]) => state === 'ok' || state === 'busy');
+      $('#app').innerHTML = `<div class="shell"><header class="side"><p class="brand">${U.Logo()}hcmut whisperer</p>${calm ? U.Connected({ state: sources()[0][1] }) : ''}
+      <nav aria-label="${L('Chính')}">${ROUTES.map(([k, l, i]) => `<a href="#${k}" ${k === r ? 'aria-current="page"' : ''}>${Icon(i)}<span>${l()}</span>${k === 'updates' && n ? `<span class="count">${n}<span class="sr"> ${L('chưa đọc')}</span></span>` : ''}</a>`).join('')}</nav>
+      ${U.StatusList({ items: [...sources(), ['MCP', D.settings.mcp ? 'on' : 'off']], calm })}</header>
       <main id="main" tabindex="-1">${V[r]()}</main></div>`;
     }
     document.title = (n && S.view === 'ready' && !setup() ? `(${n}) ` : '') + 'hcmut whisperer';
@@ -239,38 +264,66 @@
     clearTimeout(pollTimer);
     const view = S.view;
     try {
+      examMessages ??= await call('/exam-messages.json').catch(() => null);
       const next = await call('/api/state'), job = next.job.last, finished = job && seenJob !== null && job.id !== seenJob;
       D = next; NOW = new Date(D.now); S.updates = D.updates; S.view = 'ready'; seenJob = job ? job.id : 0;
       if (finished && job.kind !== 'scheduled' && !(setup() && job.reason)) toast(jobMessage(job));
       if (!languageSent) { languageSent = true; saveLanguage(); }
     } catch (e) { S.view = e.status === 401 ? 'locked' : 'off'; }
     // Redrawing closes open menus, so only do it when something other than the clock changed.
-    const key = JSON.stringify({ ...D, now: D?.now.slice(0, 10), view: S.view });
+    const key = JSON.stringify({ ...D, now: D?.now.slice(0, 10), view: S.view, stages: D?.exams.map(e => examStage(e)), classes: D && weekClasses().length });
     if (key !== drawn || view !== S.view) { drawn = key; render(); }
-    if (S.view === 'ready') pollTimer = setTimeout(refresh, running() ? 1000 : 60000);
+    const wait = D?.job.next_check ? Math.max(1000, new Date(D.job.next_check) - Date.now()) : 60000;
+    if (S.view === 'ready') pollTimer = setTimeout(refresh, running() ? 1000 : Math.min(wait, 60000));
   }
   async function send(path, body = {}) {
-    try { await call(path, body); } catch (e) { toast(e.status === 409 ? L('Đang bận, thử lại sau ít phút.') : L('Chưa làm được, thử lại nhé.')); }
+    try { await call(path, body); } catch (e) { toast(e.status === 429 ? L('Vừa check xong, đợi vài phút rồi check lại nhé.') : e.status === 409 ? L('Đang bận, thử lại sau ít phút.') : L('Chưa làm được, thử lại nhé.')); }
     await refresh();
   }
   const setRead = (list, read) => { list.forEach(u => u.read = read); render(); return send('/api/updates/read', { ids: list.map(u => u.id), read }); };
   const byId = id => S.updates.find(u => u.id === id);
 
+  // On Tổng quan a read exam card leaves the page, so let the eye follow it.
+  async function foldAway(id) {
+    const card = $(`.home .exam[data-key="${CSS.escape(id)}"]`);
+    if (!card || matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+    card.inert = true; card.style.overflow = 'hidden';
+    card.animate([{ height: card.offsetHeight + 'px' }, { height: 0, paddingBlock: 0, opacity: 0 }], { duration: 300, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' });
+    await new Promise(done => setTimeout(done, 300));
+  }
+
+  // Only noted on this computer. Nothing is sent to the LMS.
+  async function markSubmitted(id, submitted) {
+    try { await call('/api/assignments/submitted', { id, submitted }); } catch { toast(L('Chưa làm được, thử lại nhé.')); return; }
+    await refresh(); focusOn();
+    if (submitted) toast(L('Đã đánh dấu đã nộp'), () => { markSubmitted(id, false); });
+  }
+
   const ACT = {
     skip: () => $('#main').focus(),
-    read: id => { const next = nextUnread(id); setRead([byId(id)], true); focusOn(next && readBtn(next)); toast(L('Đã xem|toast'), () => { setRead([byId(id)], false); return id; }); },
+    read: async id => { const next = nextUnread(id); await foldAway(id); setRead([byId(id)], true); focusOn(next && readBtn(next)); toast(L('Đã xem|toast'), () => { setRead([byId(id)], false); return id; }); },
     unread: id => { setRead([byId(id)], false); focusOn(readBtn(id)); },
     readall: () => { const ids = unread().map(u => u.id); setRead(ids.map(byId), true); focusOn(); toast(L('Đã đọc {n} cập nhật', { n: ids.length }), () => { setRead(ids.map(byId), false); return ids[0]; }); },
     undo: () => { const id = toast.undo?.(); $('#toast').innerHTML = ''; render(); focusOn(id && readBtn(id)); },
     filter: id => { const [k, v] = id.split(':'); if (k === 'lang') return speak(v); S[k] = v; render(); },
+    submit: id => markSubmitted(id, true),
+    unsubmit: id => markSubmitted(id, false),
     clear: () => { S.read = S.type = S.course = 'all'; render(); },
     week: id => { S.week = +id ? S.week + +id : 0; render(); },
+    added: id => { added.add(id); setTimeout(render); },
     ics: id => { const u = byId(id), d = D.deadlines.find(d => d.id === id); u ? download(`${u.type === 'exam' ? L('lich-thi') : u.type === 'class' ? L('lich-hoc') : L('han-nop')}-${u.code}.ics`, [say(u).ev]) : download(`${L('han-nop')}-${d.code}.ics`, [evDue({ ...d, name: d.title })]); },
     icsall: () => download(`${L('hoc-ky')}-${D.semester}.ics`, [...D.classes.flatMap(c => c.dates.map(d => evClass(c, d))), ...D.exams.map(evExam)].filter(Boolean)),
     check: () => send('/api/check'),
     login: () => { toast(L('Đang mở trang đăng nhập')); send('/api/login'); },
     reconnect: refresh,
     test: async () => { await send('/api/notify-test'); toast(L('Đã gửi')); },
+    ai: async app => {
+      const name = app === 'claude' ? 'Claude' : 'Codex';
+      try { await call('/api/connect', { app }); toast(L('Đã thêm. Khởi động lại {name} để dùng.', { name })); }
+      catch (e) { toast(e.status === 422 ? L('Không thấy {name} hoặc không sửa được file cấu hình.', { name }) : L('Chưa làm được, thử lại nhé.')); }
+      await refresh();
+    },
+    copy: () => navigator.clipboard.writeText(D.mcp_command).then(() => toast(L('Đã sao chép')), () => toast(L('Không sao chép được'))),
     finish: () => send('/api/settings', { setup_done: true }),
     logout: () => ask(L('Đăng xuất?'), L('App sẽ ngừng check.'), L('Đăng xuất'), () => send('/api/logout')),
     wipe: () => ask(L('Xóa toàn bộ dữ liệu?'), L('Không thể hoàn tác.'), L('Xóa'), () => send('/api/wipe')),
@@ -287,7 +340,7 @@
   document.addEventListener('change', e => {
     const { id, value, checked } = e.target;
     if (id === 'lang') { speak(value); return; }
-    if (id === 'notify' || id === 'autostart') { send('/api/settings', { [id]: checked }); return; }
+    if (id === 'notify' || id === 'autostart' || id === 'mcp') { send('/api/settings', { [id]: checked }); return; }
     if (id === 'check_time') { if (value) send('/api/settings', { check_time: value }); return; }
     if (id === 'theme') { setTheme(value); return; }
     if (id === 'f-course') S.course = value; else if (id === 'f-type') S.type = value; else return;

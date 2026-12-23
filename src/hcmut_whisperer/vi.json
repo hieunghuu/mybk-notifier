@@ -1,8 +1,8 @@
 {
-  "tray.open": "Mở hcmut whisperer",
-  "tray.check": "Check ngay",
+  "tray.open": "Open",
+  "tray.check": "Check now",
   "tray.login": "Đăng nhập",
-  "tray.mcp": "Cho app AI hỏi (MCP)",
+  "tray.mcp": "Bật MCP",
   "tray.quit": "Thoát",
   "tray.unread": "{count} cập nhật chưa đọc",
   "tray.nothing": "Không có gì mới",

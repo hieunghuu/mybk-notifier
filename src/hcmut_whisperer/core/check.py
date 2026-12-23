@@ -15,6 +15,7 @@ from hcmut_whisperer.core.sources.mybk import MybkClient
 from hcmut_whisperer.core.store import Store
 
 CACHE_DURATION = timedelta(minutes=15)
+MANUAL_CHECK_INTERVAL = timedelta(minutes=5)
 
 Fetch = Callable[[], dict[str, Any]]
 
@@ -22,6 +23,10 @@ DIFFS = {"exams": diff_exams, "classes": diff_classes, "lms": diff_lms}
 
 
 class NotSignedIn(Exception):
+    pass
+
+
+class CheckedTooRecently(Exception):
     pass
 
 
@@ -33,11 +38,13 @@ class CheckResult:
     failures: dict[str, SourceError] = field(default_factory=dict)
 
 
-def check_now(store: Store, now: datetime) -> CheckResult:
+def check_now(store: Store, now: datetime, use_cache: bool) -> CheckResult:
     with store.lock:
         session = store.load_session()
         if session is None:
             raise NotSignedIn
+        if not use_cache and next_manual_check(store, now):
+            raise CheckedTooRecently
         mybk = MybkClient(session, renew_mybk_session)
         lms = LmsClient(session.lms_token)
         try:
@@ -49,6 +56,7 @@ def check_now(store: Store, now: datetime) -> CheckResult:
                     "lms": lambda: lms.fetch(now),
                 },
                 now,
+                use_cache,
             )
         finally:
             mybk.close()
@@ -57,12 +65,26 @@ def check_now(store: Store, now: datetime) -> CheckResult:
                 store.save_session(mybk.session)
 
 
-def run_check(store: Store, fetches: dict[str, Fetch], now: datetime) -> CheckResult:
+def next_manual_check(store: Store, now: datetime) -> datetime | None:
+    """When the user may check again, or None if that is now. A new sign-in may always check."""
+    checked_times = [
+        datetime.fromisoformat(source["checked_at"])
+        for source in store.load_status()["sources"].values()
+    ]
+    if not checked_times or max(checked_times) > now:
+        return None
+    allowed_at = max(checked_times) + MANUAL_CHECK_INTERVAL
+    return allowed_at if allowed_at > now else None
+
+
+def run_check(
+    store: Store, fetches: dict[str, Fetch], now: datetime, use_cache: bool = True
+) -> CheckResult:
     result = CheckResult()
     snapshot = store.load_snapshot()
     for source, fetch in fetches.items():
         previous = snapshot.get(source)
-        if previous and is_fresh(previous["saved_at"], now):
+        if use_cache and previous and is_fresh(previous["saved_at"], now):
             result.cached.append(source)
             continue
         try:
@@ -75,6 +97,7 @@ def run_check(store: Store, fetches: dict[str, Fetch], now: datetime) -> CheckRe
         if previous is None or previous["data"].get("semester") != data.get("semester"):
             result.baselines.append(source)
         elif source == "lms":
+            changes = drop_submitted_reminders(changes, data["assignments"], store.load_submitted())
             data = merge_lms(previous["data"], data)
 
         if changes:
@@ -84,6 +107,20 @@ def run_check(store: Store, fetches: dict[str, Fetch], now: datetime) -> CheckRe
         store.save_snapshot(snapshot)
         store.save_source_status(source, now, None)
     return result
+
+
+def drop_submitted_reminders(
+    changes: list[Change], assignments: dict[str, Any], submitted_ids: set[str]
+) -> list[Change]:
+    # Reminders come from the LMS calendar, which has its own ids. The link is what both share.
+    submitted_urls = {
+        item["url"] for item_id, item in assignments.items() if item_id in submitted_ids
+    } - {None}
+    return [
+        change
+        for change in changes
+        if change.type != "deadline_soon" or change.url not in submitted_urls
+    ]
 
 
 def is_fresh(saved_at: str, now: datetime) -> bool:

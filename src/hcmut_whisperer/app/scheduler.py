@@ -59,7 +59,7 @@ class Scheduler:
         if not is_check_due(self._store.load_status()["sources"], now, settings.check_time):
             return False
         self._last_attempt = now
-        return self._jobs.start("scheduled")
+        return self._jobs.start("scheduled", use_cache=True)
 
     def _loop(self) -> None:
         previous_tick = datetime.now(HCMUT_TIMEZONE)

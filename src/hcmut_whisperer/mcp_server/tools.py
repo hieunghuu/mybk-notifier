@@ -154,7 +154,10 @@ def create_server(store: Store, jobs: Jobs, on_change: Callable[[], None]) -> Fa
 
     @server.tool(annotations=READ_ONLY)
     async def lms_assignments() -> dict[str, Any]:
-        """All known LMS assignments with their status, including submitted and overdue ones."""
+        """All known LMS assignments with their status, including submitted and overdue ones.
+
+        marked_by_student means the student said it is submitted, but the LMS does not show it.
+        """
         state = await load_state()
         assignments = [describe_assignment(item) for item in state["deadlines"]]
         return {
@@ -186,7 +189,7 @@ def create_server(store: Store, jobs: Jobs, on_change: Callable[[], None]) -> Fa
         The app already checks every morning. Only call this when the student asks for fresh data.
         """
         previous_job = jobs.last
-        if not jobs.start("check"):
+        if not jobs.start("check", use_cache=True):
             return {"result": CHECK_REASONS["busy"]}
         deadline = time.monotonic() + CHECK_WAIT_SECONDS
         while jobs.last is previous_job:
@@ -227,7 +230,9 @@ def describe_class(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def describe_assignment(item: dict[str, Any]) -> dict[str, Any]:
-    return {**item, "status": STATUS_NAMES.get(item["status"], item["status"])}
+    details = {name: value for name, value in item.items() if name != "marked"}
+    status = STATUS_NAMES.get(item["status"], item["status"])
+    return {**details, "status": status, "marked_by_student": item["marked"]}
 
 
 def describe_updates(state: dict[str, Any], include_read: bool) -> dict[str, Any]:

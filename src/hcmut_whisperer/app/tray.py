@@ -3,6 +3,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime
 from importlib.resources import files
 from typing import Any
 
@@ -10,6 +11,8 @@ import pystray
 from PIL import Image, ImageDraw
 
 from hcmut_whisperer.api.jobs import Jobs
+from hcmut_whisperer.core.check import next_manual_check
+from hcmut_whisperer.core.models import HCMUT_TIMEZONE
 from hcmut_whisperer.core.store import Store
 from hcmut_whisperer.messages import message
 
@@ -48,7 +51,7 @@ class Tray:
                 item(
                     lambda _: self._text("tray.check"),
                     lambda: jobs.start("check", announce=True),
-                    enabled=lambda _: jobs.running is None and self._is_signed_in(),
+                    enabled=lambda _: self._can_check(),
                 ),
                 item(
                     lambda _: self._text("tray.login"),
@@ -94,6 +97,7 @@ class Tray:
             unread_count,
             self._jobs.running,
             self._needs_sign_in(),
+            self._can_check(),
             self._store.load_settings(),
         )
         if state == self._shown_state:
@@ -122,6 +126,10 @@ class Tray:
 
     def _unread_count(self) -> int:
         return sum(not update.read for update in self._store.load_inbox())
+
+    def _can_check(self) -> bool:
+        is_too_soon = next_manual_check(self._store, datetime.now(HCMUT_TIMEZONE)) is not None
+        return self._jobs.running is None and self._is_signed_in() and not is_too_soon
 
     def _is_signed_in(self) -> bool:
         return self._store.session_path.exists()
