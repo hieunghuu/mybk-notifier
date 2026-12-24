@@ -13,6 +13,8 @@ So this app checks myBK and the LMS for you every morning, and tells you when so
 
 It is just my side project, **unofficial**. Use it at your own risk.
 
+It currently only supports desktop notifications. Telegram or Discord notifications will be updated later.
+
 ## What you need
 
 - A Mac or a Windows PC.
