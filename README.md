@@ -43,8 +43,8 @@ And why Python? I know it is not the best for performance, but I guess more stud
 **Mac**
 
 ```bash
-git clone https://github.com/hieunghuu/hcmut-whisperer.git
-cd hcmut-whisperer
+git clone https://github.com/hieunghuu/mybk-notifier.git
+cd mybk-notifier
 python3 -m venv .venv
 .venv/bin/pip install -e .
 .venv/bin/hcmut start
@@ -53,8 +53,8 @@ python3 -m venv .venv
 **Windows** (PowerShell)
 
 ```powershell
-git clone https://github.com/hieunghuu/hcmut-whisperer.git
-cd hcmut-whisperer
+git clone https://github.com/hieunghuu/mybk-notifier.git
+cd mybk-notifier
 python -m venv .venv
 .venv\Scripts\pip install -e .
 .venv\Scripts\hcmut start
@@ -100,7 +100,7 @@ If you leave MCP off, AI apps cannot ask this app for anything.
 - **Session expired:** click **Đăng nhập** and sign in again.
 - **The check button is grey:** you can check once every 5 minutes, to go easy on the school's servers.
 - **No notifications on a Mac:** open System Settings → Notifications and allow **Script Editor**.
-- **Anything else:** open **Cài đặt → Nhật ký**, then tell me in [Issues](https://github.com/hieunghuu/hcmut-whisperer/issues). Please don't post your student ID or schedule.
+- **Anything else:** open **Cài đặt → Nhật ký**, then tell me in [Issues](https://github.com/hieunghuu/mybk-notifier/issues). Please don't post your student ID or schedule.
 
 ## Update
 
