@@ -45,10 +45,12 @@ And why Python? I know it is not the best for performance, but I guess more stud
 ```bash
 git clone https://github.com/hieunghuu/mybk-notifier.git
 cd mybk-notifier
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/pip install -e .
 .venv/bin/hcmut start
 ```
+
+If you have another version, change `python3.12` to match, like `python3.11` or `python3.13`. Don't use plain `python3`: on many Macs it is Apple's Python 3.9, which is too old.
 
 **Windows** (PowerShell)
 
